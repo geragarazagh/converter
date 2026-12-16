@@ -104,13 +104,15 @@ PDFs. If the job cannot be done there, say so plainly.
 ## Video and audio
 
 - Plays everywhere (phones, computers, TVs, browsers):
-  `av.py play IN OUT.mp4`. It copies H.264 and AAC/MP3 as they
-  are, re-encodes the rest to H.264 + AAC, keeps every audio track with its
+  `av.py play IN OUT.mp4`. It copies ordinary H.264 (8-bit
+  4:2:0) and AAC/MP3 as they are, re-encodes the rest to H.264 + AAC, keeps every audio track with its
   language and turns text subtitles into mp4 subtitles. `--keep-hevc` keeps
   HEVC (smaller, HDR kept; plays on Apple devices and most new phones).
   `--crf 20` for better quality, `--crf 26` for a smaller file.
 - Fit a size: `av.py size 25M IN OUT.mp4` (two passes; lowers
-  the resolution when the size leaves too few bits for it).
+  the resolution when the size leaves too few bits for it). It keeps the first
+  video and the first audio track, no subtitles or chapters. Exit code 3: the
+  file is under that size already, nothing was made.
 - Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4`.
   If it fails, the codecs don't fit mp4: use `av.py play`. The copy plays
   everywhere only if `av.py info` said so for every track.
@@ -128,7 +130,8 @@ PDFs. If the job cannot be done there, say so plainly.
   `magick OUT.gif -quality 70 OUT.webp`.
 - Rotate without re-encoding (ffmpeg 7 or newer):
   `ffmpeg -display_rotation 90 -i IN -map 0 -c copy OUT`.
-- Burn subtitles into the picture: `ffmpeg -i IN -vf "subtitles=SUBS.srt" -c:a copy OUT.mp4`.
+- Burn subtitles into the picture: `ffmpeg -i IN -vf "subtitles=SUBS.srt" -c:a copy OUT.mp4`
+  (on macOS with the `ffmpeg` of `ffmpeg-full`, «Known mistakes»).
 - Even loudness for speech: `ffmpeg -i IN -af loudnorm=I=-16:TP=-1.5:LRA=11 OUT`.
 
 ## Video without av.py
@@ -138,7 +141,7 @@ The same decisions by hand, for a copy of the skill without the script.
 1. Look: `ffprobe -v error -show_entries stream=index,codec_type,codec_name,profile,pix_fmt,width,height,avg_frame_rate:stream_tags=language -of compact IN`
    and `ffprobe -v error -show_entries format=duration -of csv=p=0 IN`.
 2. Plays everywhere: video may be copied only if it is h264 with pix_fmt
-   yuv420p and profile Baseline, Main or High; audio only if aac or mp3.
+   yuv420p or yuvj420p and profile Baseline, Constrained Baseline, Main or High; audio only if aac or mp3.
    Everything else is re-encoded:
    `ffmpeg -i IN -map 0:v:0 -map 0:a -c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:a aac -b:a 160k -movflags +faststart OUT.mp4`
    (`-c:v copy` or `-c:a copy` instead where the stream may be copied).
@@ -208,8 +211,8 @@ The same decisions by hand, for a copy of the skill without the script.
 
 ## Check
 
-- Video and audio: `av.py check IN OUT` (duration and track
-  counts; without the script, step 4 of «Video without av.py»). When the picture was changed (rotation, size, subtitles burned),
+- Video and audio: `av.py check IN OUT` (track counts, and the
+  duration within half a second or 0.5 %; without the script, step 4 of «Video without av.py»). When the picture was changed (rotation, size, subtitles burned),
   look at one frame: `ffmpeg -ss 2 -i OUT -frames:v 1 frame.jpg`.
 - Pictures: `magick identify OUT` (size, format); look at it once.
 - PDF: `pdfinfo OUT.pdf` (pages as expected); `pdftotext OUT.pdf - | head` for
