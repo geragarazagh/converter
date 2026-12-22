@@ -16,6 +16,7 @@ exit codes: 0 done, 1 failed, 2 wrong arguments, 3 nothing to do, 4 ffmpeg missi
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,7 +40,8 @@ def need(tool):
 
 
 def run(cmd):
-    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    # ffmpeg and ffprobe write UTF-8 everywhere; Windows would read it in its old code page and stop on some letters
+    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         print("Failed: " + " ".join(cmd), file=sys.stderr)
         print(p.stderr.strip()[-3000:], file=sys.stderr)
@@ -47,12 +49,17 @@ def run(cmd):
     return p.stdout
 
 
+def plain(path):
+    """The full path: ffmpeg reads a bare «12:30.mp4» as a protocol and «-a.mp4» as an option."""
+    return os.path.abspath(path)
+
+
 def probe(path):
     need("ffprobe")
     if not os.path.isfile(path):
         fail("not a file: " + path, 2)
     return json.loads(run(["ffprobe", "-v", "error", "-show_format", "-show_streams",
-                           "-show_chapters", "-of", "json", path]))
+                           "-show_chapters", "-of", "json", plain(path)]))
 
 
 def is_cover(s):
@@ -98,6 +105,18 @@ def video_fits(s, keep_hevc):
 
 def interlaced(s):
     return s.get("field_order") not in (None, "", "progressive", "unknown")
+
+
+def shown_size(s):
+    """Width and height as the picture is seen: phones store it sideways with a turn of 90 degrees."""
+    w, h = int(s.get("width") or 1280), int(s.get("height") or 720)
+    turn = s.get("tags", {}).get("rotate") or 0
+    for d in s.get("side_data_list", []):
+        turn = d.get("rotation", turn)
+    try:
+        return (h, w) if round(float(turn)) % 180 else (w, h)
+    except ValueError:
+        return w, h
 
 
 def audio_encoder():
@@ -149,18 +168,27 @@ def cmd_info(paths):
 
 
 def free_out(out):
-    if os.path.abspath(out) != out and not os.path.dirname(out):
-        out = os.path.join(".", out)
-    if os.path.exists(out):
+    if os.path.splitext(out)[1].lower() not in (".mp4", ".m4v", ".mov"):
+        fail("the result is an mp4: give OUT a name ending in .mp4", 2)
+    if os.path.lexists(out):
         fail("output exists, choose another name: " + out, 2)
-    return out
+    if not os.path.isdir(os.path.dirname(plain(out))):
+        fail("no such folder: " + os.path.dirname(plain(out)), 2)
+    return plain(out)
+
+
+def finish(part, out):
+    """The checked result takes its name; a file that came to that name meanwhile stays."""
+    if os.path.lexists(out):
+        fail("output exists by now, the result was not written: " + out)
+    os.rename(part, out)
 
 
 def cmd_play(src, out, keep_hevc, crf):
     need("ffmpeg")
     info = probe(src)
     out = free_out(out)
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", src]
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", plain(src)]
     maps, codecs, notes = [], [], []
     vids = streams(info, "video")
     if len(vids) > 1:
@@ -180,8 +208,8 @@ def cmd_play(src, out, keep_hevc, crf):
                        "-pix_fmt", "yuv420p", "-vf", ",".join(filters)]
             notes.append(f"video {v.get('codec_name')} re-encoded to H.264 (crf {crf})")
             if v.get("color_transfer") in HDR_TRANSFERS:
-                notes.append("HDR source: colours may look flat in H.264; "
-                             "--keep-hevc keeps HDR for Apple devices")
+                notes.append("HDR source: colours may look flat in H.264" + (
+                    "; --keep-hevc keeps HDR for Apple devices" if video_fits(v, True) else ""))
     aenc = None
     for i, a in enumerate(streams(info, "audio")):
         maps += ["-map", f"0:{a['index']}"]
@@ -210,25 +238,26 @@ def cmd_play(src, out, keep_hevc, crf):
                          "(burn it in with -filter_complex overlay if needed)")
     if not maps:
         fail("no audio or video in " + src)
-    cmd += maps + codecs + ["-map_metadata", "0", "-map_chapters", "0", "-movflags", "+faststart", out]
+    cmd += maps + codecs + ["-map_metadata", "0", "-map_chapters", "0", "-movflags", "+faststart"]
+    # beside OUT under another name: a half-written or failed file must not look like the finished one
+    work = tempfile.mkdtemp(prefix=".av-", dir=os.path.dirname(out))
     try:
-        run(cmd)
-    except SystemExit:
-        if os.path.exists(out):
-            os.remove(out)
-        raise
-    report = check(info, out)
+        part = os.path.join(work, "out" + os.path.splitext(out)[1])
+        run(cmd + [part])
+        report = check(info, part)
+        finish(part, out)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     print("Done: " + out + " (" + report + ")")
     for line in notes:
         print("  " + line)
 
 
 def parse_size(text):
-    t = text.strip().upper().replace("B", "")
-    mult = {"K": 1e3, "M": 1e6, "G": 1e9}.get(t[-1:], 1)
+    m = re.fullmatch(r"([\d.]+)([KMG])B?", text.strip().upper())
     try:
-        return float(t[:-1] if t[-1:] in "KMG" else t) * mult
-    except ValueError:
+        return float(m.group(1)) * {"K": 1e3, "M": 1e6, "G": 1e9}[m.group(2)]
+    except (AttributeError, ValueError):
         fail("size must look like 25M, 8.5MB or 2G: " + text, 2)
 
 
@@ -238,7 +267,8 @@ def cmd_size(target_text, src, out):
     info = probe(src)
     out = free_out(out)
     if os.path.getsize(src) <= target:
-        print(f"Nothing to do: {src} is already {os.path.getsize(src) / 1e6:.1f} MB")
+        print(f"Nothing to do: {src} is already {os.path.getsize(src) / 1e6:.1f} MB "
+              "(play makes it an mp4 if that is wanted too)")
         sys.exit(3)
     dur = duration(info)
     if not dur:
@@ -247,7 +277,8 @@ def cmd_size(target_text, src, out):
     if not vids:
         fail("no video in " + src + "; for sound only, lower the audio bitrate instead", 2)
     v = vids[0]
-    w, h = int(v.get("width") or 1280), int(v.get("height") or 720)
+    w, h = shown_size(v)
+    short = min(w, h)
     fps = 30.0
     try:
         num, den = (v.get("avg_frame_rate") or "30/1").split("/")
@@ -258,33 +289,46 @@ def cmd_size(target_text, src, out):
     audio_kbps = 0 if not auds else (128 if total_kbps > 600 else 64)
     aenc = audio_encoder() if auds else None
     factor = 0.96
-    tmp = tempfile.mkdtemp(prefix="avsize-")
+    tmp = tempfile.mkdtemp(prefix=".av-", dir=os.path.dirname(out))
     try:
         for attempt in range(3):
             video_kbps = int(total_kbps * factor - audio_kbps)
             if video_kbps < 50:
                 fail(f"{target_text} is too small for {dur:.0f} s of video", 2)
             # below about 0.04 bits per pixel the picture falls apart: step down to a common height
-            height = h
-            for step in [x for x in (1080, 720, 540, 480, 360) if x < h]:
-                if video_kbps * 1000 / (w * height / h * height * fps) >= 0.04:
+            # (the short side, so that an upright video keeps as many pixels as a lying one)
+            side = short
+            for step in [x for x in (1080, 720, 540, 480, 360) if x < short]:
+                if video_kbps * 1000 / (w * h * (side / short) ** 2 * fps) >= 0.04:
                     break
-                height = step
-            vf = ["-vf", f"scale=-2:{height}"] if height != h else []
-            base = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-map", f"0:{v['index']}"] + vf + [
-                "-c:v", "libx264", "-preset", "slow", "-b:v", f"{video_kbps}k", "-pix_fmt", "yuv420p",
-                "-passlogfile", os.path.join(tmp, "pass")]
+                side = step
+            filters = ["bwdif"] if interlaced(v) else []
+            if side == short:
+                filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")  # H.264 4:2:0 needs even sides
+            else:
+                filters.append(f"scale=-2:{side}" if w >= h else f"scale={side}:-2")
+            base = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", plain(src), "-map", f"0:{v['index']}",
+                    "-vf", ",".join(filters),
+                    "-c:v", "libx264", "-preset", "slow", "-b:v", f"{video_kbps}k", "-pix_fmt", "yuv420p",
+                    "-passlogfile", os.path.join(tmp, "pass")]
             run(base + ["-pass", "1", "-an", "-f", "mp4", os.devnull])
             audio = ["-map", f"0:{auds[0]['index']}", "-c:a", aenc, "-b:a", f"{audio_kbps}k"] if auds else []
-            part = os.path.join(tmp, "out.mp4")
+            if auds and int(auds[0].get("channels") or 2) > 2:
+                audio += ["-ac", "2"]  # six channels in this many bits fall apart
+            part = os.path.join(tmp, "out" + os.path.splitext(out)[1])
             run(base + ["-pass", "2"] + audio + ["-movflags", "+faststart", part])
             size = os.path.getsize(part)
             if size <= target:
-                shutil.move(part, out)
-                report = check(info, out, ignore_extra=True)
-                print(f"Done: {out} ({report}, target {target / 1e6:.1f} MB, height {height})")
+                report = check(info, part, ignore_extra=True)
+                finish(part, out)
+                print(f"Done: {out} ({report}, target {target / 1e6:.1f} MB, short side {side})")
+                if v.get("color_transfer") in HDR_TRANSFERS:
+                    print("  HDR source: colours may look flat in H.264")
                 if len(auds) > 1:
                     print(f"  kept the first of {len(auds)} audio tracks")
+                lost = len(streams(info, "subtitle"))
+                if lost or info.get("chapters"):
+                    print(f"  dropped: {lost} subtitle track(s), {len(info.get('chapters', []))} chapters")
                 return
             factor *= target / size * 0.97
         fail(f"could not get under {target_text} in 3 tries")
@@ -296,7 +340,7 @@ def check(src_info, out, ignore_extra=False):
     """Raise SystemExit when OUT is shorter or lost tracks; return a short status."""
     info = probe(out)
     a, b = duration(src_info), duration(info)
-    if a and abs(a - b) > max(0.5, a * 0.005):
+    if a and abs(a - b) > min(max(0.5, a * 0.005), 2.0):  # never more than 2 s: 0.5 % of a long film is half a minute
         fail(f"{out}: {b:.2f} s long, the source is {a:.2f} s")
     for kind in ("video", "audio"):
         want, got = len(streams(src_info, kind)), len(streams(info, kind))
@@ -308,23 +352,32 @@ def check(src_info, out, ignore_extra=False):
 
 
 def main(argv):
+    for stream in (sys.stdout, sys.stderr):  # a name the console cannot print must not stop the work
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace") if stream.isatty() else stream.reconfigure(encoding="utf-8", errors="replace")
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return
     cmd, rest = argv[0], argv[1:]
     if cmd == "info" and rest:
         cmd_info(rest)
-    elif cmd == "play" and len([r for r in rest if not r.startswith("--")]) >= 2:
-        keep = "--keep-hevc" in rest
-        crf = 23
-        if "--crf" in rest:
-            i = rest.index("--crf")
-            try:
-                crf = int(rest[i + 1])
-            except (IndexError, ValueError):
-                fail("--crf needs a number, 18 (bigger, better) to 28 (smaller)", 2)
-            rest = rest[:i] + rest[i + 2:]
-        files = [r for r in rest if r != "--keep-hevc"]
+    elif cmd == "play":
+        keep, crf, files = False, 23, []
+        while rest:
+            r = rest.pop(0)
+            if r == "--keep-hevc":
+                keep = True
+            elif r == "--crf":
+                try:
+                    crf = int(rest.pop(0))
+                except (IndexError, ValueError):
+                    fail("--crf needs a number, 18 (bigger, better) to 28 (smaller)", 2)
+            elif r.startswith("--"):
+                fail("unknown option " + r + "; run av.py --help", 2)
+            else:
+                files.append(r)
+        if len(files) != 2:
+            fail("play needs two names, IN and OUT.mp4; run av.py --help", 2)
         cmd_play(files[0], files[1], keep, crf)
     elif cmd == "size" and len(rest) == 3:
         cmd_size(*rest)
