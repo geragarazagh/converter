@@ -53,7 +53,11 @@ else unless the person asks.
 3. Pick the tool from the table. Copy instead of re-encoding whenever the
    target format allows it: copying is fast and loses nothing.
 4. Write a new file: the same name with the new extension. If that name is
-   taken, add « (2)», « (3)» before the extension.
+   taken, add « (2)», « (3)» before the extension. Most of the commands below
+   overwrite a file of the same name without a word, and some choose the name
+   themselves (`soffice`, `mogrify`, `pdftoppm`, `7zz a` adds to an archive
+   that is there): point those at a new empty temporary folder, then move the
+   result to a free name.
 5. Check the result (section «Check»). Fix and check again until it passes.
 6. Delete the temporary files you made (test frames, copies, logs).
 7. Report in two or three lines: where the file is, its size, what changed,
@@ -93,7 +97,9 @@ job needs (`pip install …`) without asking, and say in the report what was
 installed.
 
 - macOS (Homebrew): `brew install ffmpeg imagemagick resvg qpdf poppler ghostscript img2pdf ocrmypdf tesseract-lang djvulibre pandoc sevenzip uchardet yq exiftool` and `brew install --cask libreoffice calibre`
-- Debian, Ubuntu: `sudo apt install ffmpeg imagemagick resvg qpdf poppler-utils ghostscript img2pdf ocrmypdf tesseract-ocr-all djvulibre-bin pandoc 7zip uchardet libimage-exiftool-perl libreoffice calibre` (yq: the binary from github.com/mikefarah/yq)
+- Debian, Ubuntu: `sudo apt install ffmpeg imagemagick resvg qpdf poppler-utils ghostscript img2pdf ocrmypdf tesseract-ocr-all djvulibre-bin pandoc 7zip uchardet libimage-exiftool-perl libreoffice calibre` (yq: the binary from github.com/mikefarah/yq).
+  Where a package is not found (resvg on Ubuntu 24.04), leave it out of the line. Debian 12 and Ubuntu 24.04 bring
+  ImageMagick 6: there `convert` stands for `magick`, `identify` for `magick identify`
 - Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`
 
 In a chat app with code execution, work on the uploaded file inside the
@@ -113,13 +119,15 @@ PDFs. If the job cannot be done there, say so plainly.
   the resolution when the size leaves too few bits for it). It keeps the first
   video and the first audio track, no subtitles or chapters. Exit code 3: the
   file is under that size already, nothing was made.
-- Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4`.
+- A long film takes minutes to hours: run the command in the background, or
+  with a time limit long enough, and wait for its last line.
+- Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4` (HEVC: add `-tag:v hvc1`).
   If it fails, the codecs don't fit mp4: use `av.py play`. The copy plays
   everywhere only if `av.py info` said so for every track.
 - Cut without re-encoding: `ffmpeg -ss 00:01:00 -to 00:01:30 -i IN -c copy OUT`
   (starts at the keyframe before 1:00; for an exact start leave out `-c copy`).
 - Join files of the same format: a list file with lines `file '/full/path'`,
-  then `ffmpeg -f concat -safe 0 -i list.txt -c copy OUT`.
+  then `ffmpeg -f concat -safe 0 -i list.txt -c copy OUT`. An apostrophe in a name is written `'\''`.
 - Sound out of a video: `ffmpeg -i IN -vn -c:a copy OUT.m4a` when the audio
   is AAC; otherwise `-c:a aac -b:a 192k OUT.m4a`, or `-c:a libmp3lame -q:a 2 OUT.mp3`.
 - Audio format: `ffmpeg -i IN.flac -c:a libmp3lame -q:a 2 OUT.mp3`;
@@ -132,7 +140,7 @@ PDFs. If the job cannot be done there, say so plainly.
   `ffmpeg -display_rotation 90 -i IN -map 0 -c copy OUT`.
 - Burn subtitles into the picture: `ffmpeg -i IN -vf "subtitles=SUBS.srt" -c:a copy OUT.mp4`
   (on macOS with the `ffmpeg` of `ffmpeg-full`, «Known mistakes»).
-- Even loudness for speech: `ffmpeg -i IN -af loudnorm=I=-16:TP=-1.5:LRA=11 OUT`.
+- Even loudness for speech: `ffmpeg -i IN -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 OUT`.
 
 ## Video without av.py
 
@@ -152,9 +160,9 @@ The same decisions by hand, for a copy of the skill without the script.
 3. Fit a size: video kbit/s = size in MB × 8000 ÷ seconds × 0.96 − 128.
    If that is below width × height × fps × 0.04 ÷ 1000, add
    `-vf scale=-2:720` (then 540, 480, 360) and compute again. Two passes:
-   `ffmpeg -y -i IN -c:v libx264 -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
+   `ffmpeg -y -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
    (`NUL` instead of `/dev/null` on Windows), then
-   `ffmpeg -i IN -c:v libx264 -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k OUT.mp4`.
+   `ffmpeg -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k OUT.mp4`.
    Too big still: lower VIDEO by the overshoot and run both passes again.
    Delete the `ffmpeg2pass*` log files afterwards.
 4. Check: the durations of IN and OUT (step 1) differ by at most half a
@@ -162,7 +170,8 @@ The same decisions by hand, for a copy of the skill without the script.
 
 ## Pictures
 
-- HEIC, PNG, WebP, AVIF to JPEG: `magick IN -quality 90 OUT.jpg`. To WebP:
+- HEIC, PNG, WebP, AVIF to JPEG: `magick IN -background white -alpha remove -quality 90 OUT.jpg`
+  (JPEG has no transparency: without `-alpha remove` it often turns black). To WebP:
   `-quality 85 OUT.webp`; to AVIF: `-quality 60 OUT.avif`.
 - Longest side 2048 pixels: `magick IN -resize 2048x2048\> OUT` (`\>` only
   shrinks, never enlarges).
@@ -184,7 +193,7 @@ The same decisions by hand, for a copy of the skill without the script.
   `qpdf IN.pdf --pages . 3-7 -- OUT.pdf`. Rotate page 1: `qpdf IN.pdf OUT.pdf --rotate=+90:1`.
 - To pictures: `pdftoppm -r 150 -jpeg IN.pdf page`. To text: `pdftotext -layout IN.pdf OUT.txt`.
 - Pictures to PDF: `img2pdf --pagesize A4 --fit into *.jpg -o OUT.pdf`.
-- Searchable scan: `ocrmypdf -l eng+rus IN.pdf OUT.pdf`. Choose the languages
+- Searchable scan: `ocrmypdf -l eng+rus IN.pdf OUT.pdf` (add `--skip-text` when some pages have text already). Choose the languages
   by looking at a page first (render one with `pdftoppm`); installed ones:
   `tesseract --list-langs`.
 - Smaller: `gs -sDEVICE=pdfwrite -dPDFSETTINGS=/ebook -dSAFER -dBATCH -dNOPAUSE -sOutputFile=OUT.pdf IN.pdf`.
@@ -203,7 +212,7 @@ The same decisions by hand, for a copy of the skill without the script.
 ## Archives, text, data
 
 - Unpack: `7zz x -oOUTDIR IN` (`7z` where only that one is installed). Zip a folder:
-  `7zz a -tzip OUT.zip FOLDER` (no hidden macOS files inside).
+  `7zz a -tzip OUT.zip FOLDER '-xr!.DS_Store'` (no hidden macOS files inside).
 - Garbled letters: `uchardet IN.txt` names the encoding, then
   `iconv -f WINDOWS-1251 -t UTF-8 IN.txt > OUT.txt` (use the name it printed).
 - Data: `yq -o json IN.yaml > OUT.json`; `yq -p csv -o json IN.csv`;
@@ -211,8 +220,8 @@ The same decisions by hand, for a copy of the skill without the script.
 
 ## Check
 
-- Video and audio: `av.py check IN OUT` (track counts, and the
-  duration within half a second or 0.5 %; without the script, step 4 of «Video without av.py»). When the picture was changed (rotation, size, subtitles burned),
+- Video and audio: `av.py check IN OUT` (for a whole file converted, not for a cut, a join or sound taken out: track counts, and the
+  duration within half a second, two for a long film; without the script, step 4 of «Video without av.py»). When the picture was changed (rotation, size, subtitles burned),
   look at one frame: `ffmpeg -ss 2 -i OUT -frames:v 1 frame.jpg`.
 - Pictures: `magick identify OUT` (size, format); look at it once.
 - PDF: `pdfinfo OUT.pdf` (pages as expected); `pdftotext OUT.pdf - | head` for
