@@ -98,8 +98,9 @@ installed.
 
 - macOS (Homebrew): `brew install ffmpeg imagemagick resvg qpdf poppler ghostscript img2pdf ocrmypdf tesseract-lang djvulibre pandoc sevenzip uchardet yq exiftool` and `brew install --cask libreoffice calibre`
 - Debian, Ubuntu: `sudo apt install ffmpeg imagemagick resvg qpdf poppler-utils ghostscript img2pdf ocrmypdf tesseract-ocr-all djvulibre-bin pandoc 7zip uchardet libimage-exiftool-perl libreoffice calibre` (yq: the binary from github.com/mikefarah/yq).
-  Where a package is not found (resvg on Ubuntu 24.04), leave it out of the line. Debian 12 and Ubuntu 24.04 bring
-  ImageMagick 6: there `convert` stands for `magick`, `identify` for `magick identify`
+  Where a package is not found (resvg on Ubuntu 24.04), leave it out of the line; for SVG take `librsvg2-bin`:
+  `rsvg-convert -w 1024 IN.svg -o OUT.png`. Debian 12 and Ubuntu 24.04 bring ImageMagick 6, which has no `magick`:
+  `convert`, `mogrify` and `identify` are commands of their own there
 - Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`
 
 In a chat app with code execution, work on the uploaded file inside the
@@ -117,11 +118,12 @@ PDFs. If the job cannot be done there, say so plainly.
   `--crf 20` for better quality, `--crf 26` for a smaller file.
 - Fit a size: `av.py size 25M IN OUT.mp4` (two passes; lowers
   the resolution when the size leaves too few bits for it). It keeps the first
-  video and the first audio track, no subtitles or chapters. Exit code 3: the
+  video and the first audio track (as stereo) and the chapters, no subtitles. Exit code 3: the
   file is under that size already, nothing was made.
 - A long film takes minutes to hours: run the command in the background, or
-  with a time limit long enough, and wait for its last line.
-- Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4` (HEVC: add `-tag:v hvc1`).
+  with a time limit long enough, and wait until it ends; it prints nothing
+  before that. A folder `av-work-…` left beside the result by a killed run can go.
+- Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4` (HEVC: add `-tag:v:0 hvc1`).
   If it fails, the codecs don't fit mp4: use `av.py play`. The copy plays
   everywhere only if `av.py info` said so for every track.
 - Cut without re-encoding: `ffmpeg -ss 00:01:00 -to 00:01:30 -i IN -c copy OUT`
@@ -159,23 +161,25 @@ The same decisions by hand, for a copy of the skill without the script.
    three letters.
 3. Fit a size: video kbit/s = size in MB × 8000 ÷ seconds × 0.96 − 128.
    If that is below width × height × fps × 0.04 ÷ 1000, add
-   `-vf scale=-2:720` (then 540, 480, 360) and compute again. Two passes:
+   `-vf scale=-2:720` (then 540, 480, 360; an upright video: `scale=720:-2`) and compute again. With no scaling
+   keep `-vf "scale=trunc(iw/2)*2:trunc(ih/2)*2"`: odd sides are refused. Two passes:
    `ffmpeg -y -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
    (`NUL` instead of `/dev/null` on Windows), then
    `ffmpeg -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k OUT.mp4`.
    Too big still: lower VIDEO by the overshoot and run both passes again.
    Delete the `ffmpeg2pass*` log files afterwards.
 4. Check: the durations of IN and OUT (step 1) differ by at most half a
-   second, and OUT has as many video and audio streams as were kept.
+   second (two seconds for a film), and OUT has as many video and audio streams as were kept.
 
 ## Pictures
 
 - HEIC, PNG, WebP, AVIF to JPEG: `magick IN -background white -alpha remove -quality 90 OUT.jpg`
-  (JPEG has no transparency: without `-alpha remove` it often turns black). To WebP:
-  `-quality 85 OUT.webp`; to AVIF: `-quality 60 OUT.avif`.
+  (JPEG has no transparency: without `-alpha remove` it often turns black).
+  WebP and AVIF keep transparency: `magick IN -quality 85 OUT.webp`,
+  `magick IN -quality 60 OUT.avif`.
 - Longest side 2048 pixels: `magick IN -resize 2048x2048\> OUT` (`\>` only
   shrinks, never enlarges).
-- Many files: `magick mogrify -path OUTDIR -format jpg -quality 90 *.heic`.
+- Many files: `magick mogrify -path OUTDIR -format jpg -background white -alpha remove -quality 90 *.heic`.
 - SVG to PNG: `resvg -w 1024 IN.svg OUT.png`. Icon: `magick IN.png -define icon:auto-resize=256,64,48,32,16 OUT.ico`.
 - Remove location before sending to someone, on the copy:
   `exiftool -gps:all= -xmp:geotag= -overwrite_original COPY.jpg`.
@@ -212,7 +216,7 @@ The same decisions by hand, for a copy of the skill without the script.
 ## Archives, text, data
 
 - Unpack: `7zz x -oOUTDIR IN` (`7z` where only that one is installed). Zip a folder:
-  `7zz a -tzip OUT.zip FOLDER '-xr!.DS_Store'` (no hidden macOS files inside).
+  `7zz a -tzip OUT.zip FOLDER`; on a Mac add `'-xr!.DS_Store' '-xr!._*'`, its hidden files.
 - Garbled letters: `uchardet IN.txt` names the encoding, then
   `iconv -f WINDOWS-1251 -t UTF-8 IN.txt > OUT.txt` (use the name it printed).
 - Data: `yq -o json IN.yaml > OUT.json`; `yq -p csv -o json IN.csv`;
@@ -220,8 +224,10 @@ The same decisions by hand, for a copy of the skill without the script.
 
 ## Check
 
-- Video and audio: `av.py check IN OUT` (for a whole file converted, not for a cut, a join or sound taken out: track counts, and the
-  duration within half a second, two for a long film; without the script, step 4 of «Video without av.py»). When the picture was changed (rotation, size, subtitles burned),
+- Video and audio: `play` and `size` check their own result. For another
+  conversion of a whole file, `av.py check IN OUT` compares track counts and
+  duration (without the script, step 4 of «Video without av.py»). For a cut, a
+  join or sound taken out, compare the duration with what was asked. When the picture was changed (rotation, size, subtitles burned),
   look at one frame: `ffmpeg -ss 2 -i OUT -frames:v 1 frame.jpg`.
 - Pictures: `magick identify OUT` (size, format); look at it once.
 - PDF: `pdfinfo OUT.pdf` (pages as expected); `pdftotext OUT.pdf - | head` for
