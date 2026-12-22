@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,7 +52,7 @@ def run(cmd):
 
 def plain(path):
     """The full path: ffmpeg reads a bare «12:30.mp4» as a protocol and «-a.mp4» as an option."""
-    return os.path.abspath(path)
+    return os.path.join(os.getcwd(), path)  # joined, not «normalized»: «link/../a.mp4» must stay what it is
 
 
 def probe(path):
@@ -168,20 +169,49 @@ def cmd_info(paths):
 
 
 def free_out(out):
-    if os.path.splitext(out)[1].lower() not in (".mp4", ".m4v", ".mov"):
-        fail("the result is an mp4: give OUT a name ending in .mp4", 2)
+    if os.path.splitext(out)[1].lower() not in (".mp4", ".m4v", ".mov", ".m4a"):
+        fail("the result is an mp4: give OUT a name ending in .mp4 (.m4a for sound alone)", 2)
     if os.path.lexists(out):
         fail("output exists, choose another name: " + out, 2)
-    if not os.path.isdir(os.path.dirname(plain(out))):
-        fail("no such folder: " + os.path.dirname(plain(out)), 2)
+    try:  # a name or folder that cannot be written is found now, not after hours of encoding
+        with open(plain(out), "x"):
+            pass
+        os.remove(plain(out))
+    except OSError as e:
+        fail(f"cannot write {out}: {e.strerror}", 2)
     return plain(out)
 
 
-def finish(part, out):
-    """The checked result takes its name; a file that came to that name meanwhile stays."""
-    if os.path.lexists(out):
-        fail("output exists by now, the result was not written: " + out)
-    os.rename(part, out)
+def work_folder(out):
+    """Beside OUT: a half-written or failed file must not look like the finished one."""
+    try:
+        return tempfile.mkdtemp(prefix="av-work-", dir=os.path.dirname(out))
+    except OSError as e:
+        fail(f"cannot write beside {out}: {e.strerror}", 2)
+
+
+def container(out):
+    return [] if out.lower().endswith(".mov") else ["-f", "mp4"]  # .m4v by name would refuse mp3 and HEVC
+
+
+def finish(source, part, out):
+    """Checks the result and gives it its name. One that fails the check is kept beside it, marked, to be looked at."""
+    report = problem(source, part)
+    if not isinstance(report, str) and not os.path.lexists(out):
+        try:
+            os.link(part, out)  # unlike a rename, never replaces a file that came meanwhile
+        except FileExistsError:
+            pass
+        except OSError:  # a disk without hard links
+            os.rename(part, out)
+        if os.path.lexists(out):
+            return report[0]
+    base, ext = os.path.splitext(out)
+    aside, n = base + " (not checked)" + ext, 2
+    while os.path.lexists(aside):
+        aside, n = f"{base} (not checked {n}){ext}", n + 1
+    os.rename(part, aside)
+    fail((report if isinstance(report, str) else "that name is taken by now") + "; the result is kept as " + aside)
 
 
 def cmd_play(src, out, keep_hevc, crf):
@@ -202,7 +232,7 @@ def cmd_play(src, out, keep_hevc, crf):
                 codecs += ["-tag:v", "hvc1"]  # hev1 plays on a Mac but not on an iPhone
             notes.append("video copied")
         else:
-            filters = ["bwdif"] if interlaced(v) else []
+            filters = ["bwdif=mode=send_frame"] if interlaced(v) else []
             filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")  # H.264 4:2:0 needs even sides
             codecs += ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
                        "-pix_fmt", "yuv420p", "-vf", ",".join(filters)]
@@ -239,13 +269,11 @@ def cmd_play(src, out, keep_hevc, crf):
     if not maps:
         fail("no audio or video in " + src)
     cmd += maps + codecs + ["-map_metadata", "0", "-map_chapters", "0", "-movflags", "+faststart"]
-    # beside OUT under another name: a half-written or failed file must not look like the finished one
-    work = tempfile.mkdtemp(prefix=".av-", dir=os.path.dirname(out))
+    work = work_folder(out)
     try:
         part = os.path.join(work, "out" + os.path.splitext(out)[1])
-        run(cmd + [part])
-        report = check(info, part)
-        finish(part, out)
+        run(cmd + container(out) + [part])
+        report = finish(dict(info, streams=vids[:1] + streams(info, "audio")), part, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("Done: " + out + " (" + report + ")")
@@ -254,7 +282,7 @@ def cmd_play(src, out, keep_hevc, crf):
 
 
 def parse_size(text):
-    m = re.fullmatch(r"([\d.]+)([KMG])B?", text.strip().upper())
+    m = re.fullmatch(r"([\d.]+)\s*([KMG])B?", text.strip().upper())
     try:
         return float(m.group(1)) * {"K": 1e3, "M": 1e6, "G": 1e9}[m.group(2)]
     except (AttributeError, ValueError):
@@ -265,17 +293,17 @@ def cmd_size(target_text, src, out):
     need("ffmpeg")
     target = parse_size(target_text)
     info = probe(src)
+    if not streams(info, "video"):
+        fail("no video in " + src + "; for sound only, lower the audio bitrate instead", 2)
     out = free_out(out)
     if os.path.getsize(src) <= target:
         print(f"Nothing to do: {src} is already {os.path.getsize(src) / 1e6:.1f} MB "
-              "(play makes it an mp4 if that is wanted too)")
+              "(play makes it an mp4, whatever the size)")
         sys.exit(3)
     dur = duration(info)
     if not dur:
         fail("cannot read the duration of " + src)
     vids, auds = streams(info, "video"), streams(info, "audio")
-    if not vids:
-        fail("no video in " + src + "; for sound only, lower the audio bitrate instead", 2)
     v = vids[0]
     w, h = shown_size(v)
     short = min(w, h)
@@ -289,7 +317,7 @@ def cmd_size(target_text, src, out):
     audio_kbps = 0 if not auds else (128 if total_kbps > 600 else 64)
     aenc = audio_encoder() if auds else None
     factor = 0.96
-    tmp = tempfile.mkdtemp(prefix=".av-", dir=os.path.dirname(out))
+    tmp = work_folder(out)
     try:
         for attempt in range(3):
             video_kbps = int(total_kbps * factor - audio_kbps)
@@ -302,7 +330,7 @@ def cmd_size(target_text, src, out):
                 if video_kbps * 1000 / (w * h * (side / short) ** 2 * fps) >= 0.04:
                     break
                 side = step
-            filters = ["bwdif"] if interlaced(v) else []
+            filters = ["bwdif=mode=send_frame"] if interlaced(v) else []
             if side == short:
                 filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")  # H.264 4:2:0 needs even sides
             else:
@@ -316,19 +344,20 @@ def cmd_size(target_text, src, out):
             if auds and int(auds[0].get("channels") or 2) > 2:
                 audio += ["-ac", "2"]  # six channels in this many bits fall apart
             part = os.path.join(tmp, "out" + os.path.splitext(out)[1])
-            run(base + ["-pass", "2"] + audio + ["-movflags", "+faststart", part])
+            run(base + ["-pass", "2"] + audio + ["-map_chapters", "0", "-movflags", "+faststart"] + container(out) + [part])
             size = os.path.getsize(part)
             if size <= target:
-                report = check(info, part, ignore_extra=True)
-                finish(part, out)
+                report = finish(dict(info, streams=vids[:1] + auds[:1]), part, out)
                 print(f"Done: {out} ({report}, target {target / 1e6:.1f} MB, short side {side})")
                 if v.get("color_transfer") in HDR_TRANSFERS:
                     print("  HDR source: colours may look flat in H.264")
                 if len(auds) > 1:
                     print(f"  kept the first of {len(auds)} audio tracks")
                 lost = len(streams(info, "subtitle"))
-                if lost or info.get("chapters"):
-                    print(f"  dropped: {lost} subtitle track(s), {len(info.get('chapters', []))} chapters")
+                if lost or len(vids) > 1:
+                    print(f"  dropped: {lost} subtitle track(s), {len(vids) - 1} extra video track(s)")
+                if auds and int(auds[0].get("channels") or 2) > 2:
+                    print(f"  sound: {auds[0]['channels']} channels made stereo")
                 return
             factor *= target / size * 0.97
         fail(f"could not get under {target_text} in 3 tries")
@@ -336,19 +365,17 @@ def cmd_size(target_text, src, out):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def check(src_info, out, ignore_extra=False):
-    """Raise SystemExit when OUT is shorter or lost tracks; return a short status."""
+def problem(source, out):
+    """What is wrong with OUT against the streams it was to have, as text; else a tuple with a short status."""
     info = probe(out)
-    a, b = duration(src_info), duration(info)
-    if a and abs(a - b) > min(max(0.5, a * 0.005), 2.0):  # never more than 2 s: 0.5 % of a long film is half a minute
-        fail(f"{out}: {b:.2f} s long, the source is {a:.2f} s")
+    a, b = duration(source), duration(info)
+    if a and abs(a - b) > min(max(0.5, a * 0.005), 2.0):  # never more than 2 s: 0.5 % of a film is half a minute
+        return f"{b:.2f} s long, the source is {a:.2f} s"
     for kind in ("video", "audio"):
-        want, got = len(streams(src_info, kind)), len(streams(info, kind))
-        if kind == "video":
-            want = min(want, 1)
-        if got < (1 if ignore_extra and want else want):
-            fail(f"{out}: {got} {kind} track(s), the source has {want}")
-    return f"{b:.1f} s, {os.path.getsize(out) / 1e6:.1f} MB"
+        want, got = len(streams(source, kind)), len(streams(info, kind))
+        if got < (min(want, 1) if kind == "video" else want):
+            return f"{got} {kind} track(s), the source has {want}"
+    return (f"{b:.1f} s, {os.path.getsize(out) / 1e6:.1f} MB",)
 
 
 def main(argv):
@@ -382,10 +409,14 @@ def main(argv):
     elif cmd == "size" and len(rest) == 3:
         cmd_size(*rest)
     elif cmd == "check" and len(rest) == 2:
-        print("OK: " + check(probe(rest[0]), rest[1]))
+        report = problem(probe(rest[0]), rest[1])
+        if isinstance(report, str):
+            fail(rest[1] + ": " + report)
+        print("OK: " + report[0])
     else:
         fail("unknown or incomplete command; run av.py --help", 2)
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # stopped by a time limit: the work folder still goes
     main(sys.argv[1:])
