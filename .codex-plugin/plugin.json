@@ -1,6 +1,6 @@
 {
   "name": "converter",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Converts files between formats: video, audio, images, PDF, documents, e-books, archives.",
   "author": {
     "name": "Herman Harazha",
