@@ -104,7 +104,8 @@ installed.
 - Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`,
   for PDF and scans `winget install QPDF.QPDF oschwartz10612.Poppler UB-Mannheim.TesseractOCR OliverBetz.ExifTool DjVuLibre.DjView`
   and `python -m pip install img2pdf ocrmypdf` (ocrmypdf and making a PDF smaller also need Ghostscript, from ghostscript.com;
-  Tesseract brings English, its installer offers the other languages)
+  Tesseract brings English: another language is its file, such as `rus.traineddata` from
+  github.com/tesseract-ocr/tessdata_fast, put into Tesseract's `tessdata` folder)
 
 In a chat app with code execution, work on the uploaded file inside the
 sandbox and hand the result back as a download. Sandboxes often lack ffmpeg or
@@ -148,7 +149,7 @@ PDFs. If the job cannot be done there, say so plainly.
 - Subtitle files: srt to vtt or back `ffmpeg -i IN.srt OUT.vtt`; out of a video
   `ffmpeg -i IN.mkv -map 0:s:0 OUT.srt` (text subtitles only); 2.5 seconds later
   `ffmpeg -itsoffset 2.5 -i IN.srt OUT.srt`, earlier with `-2.5`, but by no more
-  than the first line's own time: past it every line moves by that much only.
+  than the first line's own time: past it every line moves by that much only, and the person is told.
 - Even loudness for speech: `ffmpeg -i IN -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 OUT`.
 
 ## Video without av.py
