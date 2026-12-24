@@ -107,7 +107,7 @@ installed.
   Tesseract brings English: another language is its file, such as `rus.traineddata` from
   github.com/tesseract-ocr/tessdata_fast, put into Tesseract's `tessdata` folder, which
   needs an administrator). Not found right after the install: open a new terminal; Tesseract and DjVu may stay off the
-  PATH, then call them in full, such as `"C:\Program Files\Tesseract-OCR\tesseract.exe"`
+  PATH, then call them in full, in PowerShell with `&` in front: `& "C:\Program Files\Tesseract-OCR\tesseract.exe"`
 
 In a chat app with code execution, work on the uploaded file inside the
 sandbox and hand the result back as a download. Sandboxes often lack ffmpeg or
@@ -158,7 +158,7 @@ PDFs. If the job cannot be done there, say so plainly.
 
 The same decisions by hand, for a copy of the skill without the script.
 
-1. Look: `ffprobe -v error -show_entries stream=index,codec_type,codec_name,profile,pix_fmt,width,height,avg_frame_rate:stream_tags=language -of compact IN`
+1. Look: `ffprobe -v error -show_entries stream=index,codec_type,codec_name,profile,pix_fmt,width,height,avg_frame_rate:stream_tags=language:stream_disposition=default -of compact IN`
    and `ffprobe -v error -show_entries format=duration -of csv=p=0 IN`.
 2. Plays everywhere: video may be copied only if it is h264 with pix_fmt
    yuv420p or yuvj420p and profile Baseline, Constrained Baseline, Main or High; audio only if aac or mp3.
@@ -177,7 +177,7 @@ The same decisions by hand, for a copy of the skill without the script.
    (`NUL` instead of `/dev/null` on Windows), then
    `ffmpeg -i IN -map 0:V:0 -map 0:a:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k -ac 2 OUT.mp4`
    (`0:V:0` is the first video that is no cover picture, `0:a:0` the first sound track. Several tracks: step 1 names their
-   languages; the second is `0:a:1`, and the person is told which one went in. No sound: leave its `-map` out).
+   languages and which is the default (take that one unless another was asked for); the second is `0:a:1`, and the person is told which one went in. No sound: leave its `-map` out).
    Too big still: lower VIDEO by the overshoot and run both passes again.
    Delete the `ffmpeg2pass*` log files afterwards.
 4. Check: the durations of IN and OUT (step 1) differ by at most half a
