@@ -173,10 +173,11 @@ The same decisions by hand, for a copy of the skill without the script.
    If that is below width × height × fps × 0.04 ÷ 1000, add
    `-vf scale=-2:720` (then 540, 480, 360; an upright video: `scale=720:-2`) and compute again. With no scaling
    keep `-vf "scale=trunc(iw/2)*2:trunc(ih/2)*2"`: odd sides are refused. Two passes:
-   `ffmpeg -y -i IN -map 0:v:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
+   `ffmpeg -y -i IN -map 0:V:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
    (`NUL` instead of `/dev/null` on Windows), then
-   `ffmpeg -i IN -map 0:v:0 -map 0:a:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k -ac 2 OUT.mp4`
-   (`0:a:0` is the first sound track: with several, step 1 names their languages; with none, leave its `-map` out).
+   `ffmpeg -i IN -map 0:V:0 -map 0:a:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k -ac 2 OUT.mp4`
+   (`0:V:0` is the first video that is no cover picture, `0:a:0` the first sound track. Several tracks: step 1 names their
+   languages; the second is `0:a:1`, and the person is told which one went in. No sound: leave its `-map` out).
    Too big still: lower VIDEO by the overshoot and run both passes again.
    Delete the `ffmpeg2pass*` log files afterwards.
 4. Check: the durations of IN and OUT (step 1) differ by at most half a

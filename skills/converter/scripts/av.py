@@ -138,11 +138,14 @@ def three_letter(lang):
     two = {"en": "eng", "ru": "rus", "uk": "ukr", "de": "deu", "fr": "fra", "es": "spa", "it": "ita",
            "pt": "por", "pl": "pol", "ja": "jpn", "zh": "zho", "ko": "kor", "tr": "tur", "ar": "ara",
            "cs": "ces", "nl": "nld", "el": "ell", "ro": "ron", "sk": "slk", "sv": "swe", "no": "nor", "da": "dan",
-           "fi": "fin", "hu": "hun", "he": "heb", "hi": "hin", "bg": "bul", "sr": "srp", "hr": "hrv", "kk": "kaz"}
+           "fi": "fin", "hu": "hun", "he": "heb", "hi": "hin", "bg": "bul", "sr": "srp", "hr": "hrv", "kk": "kaz",
+           "lt": "lit", "lv": "lav", "et": "est", "sl": "slv", "vi": "vie", "th": "tha", "id": "ind", "fa": "fas", "be": "bel",
+           "ka": "kat", "hy": "hye", "az": "aze", "is": "isl", "ca": "cat", "eu": "eus", "sq": "sqi", "mk": "mkd", "ms": "msa"}
     return two.get(lang, lang)
 
 
-OLDER = {"ger": "deu", "fre": "fra", "chi": "zho", "cze": "ces", "dut": "nld", "gre": "ell", "rum": "ron", "slo": "slk"}
+OLDER = {"ger": "deu", "fre": "fra", "chi": "zho", "cze": "ces", "dut": "nld", "gre": "ell", "rum": "ron", "slo": "slk",
+         "per": "fas", "geo": "kat", "arm": "hye", "ice": "isl", "baq": "eus", "alb": "sqi", "mac": "mkd", "may": "msa"}
 
 
 def language(s):
