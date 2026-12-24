@@ -105,7 +105,9 @@ installed.
   for PDF and scans `winget install QPDF.QPDF oschwartz10612.Poppler UB-Mannheim.TesseractOCR OliverBetz.ExifTool DjVuLibre.DjView`
   and `python -m pip install img2pdf ocrmypdf` (ocrmypdf and making a PDF smaller also need Ghostscript, from ghostscript.com;
   Tesseract brings English: another language is its file, such as `rus.traineddata` from
-  github.com/tesseract-ocr/tessdata_fast, put into Tesseract's `tessdata` folder)
+  github.com/tesseract-ocr/tessdata_fast, put into Tesseract's `tessdata` folder, which
+  needs an administrator). Not found right after the install: open a new terminal; Tesseract and DjVu may stay off the
+  PATH, then call them in full, such as `"C:\Program Files\Tesseract-OCR\tesseract.exe"`
 
 In a chat app with code execution, work on the uploaded file inside the
 sandbox and hand the result back as a download. Sandboxes often lack ffmpeg or
@@ -125,8 +127,8 @@ PDFs. If the job cannot be done there, say so plainly.
   video, one audio track (as stereo; the default one, or `--lang ru`) and the chapters, no subtitles. Exit code 3: the
   file is under that size already, nothing was made.
 - A long film takes minutes to hours: run the command in the background, or
-  with a time limit long enough, and wait until it ends; it prints nothing
-  before that. A folder `av-work-…` left beside the result by a killed run can go.
+  with a time limit long enough, and wait until it ends: only the line
+  «Done» means the file is there. A folder `av-work-…` left beside the result by a killed run can go.
 - Only another container: `ffmpeg -i IN.mkv -map 0 -c copy -c:s mov_text OUT.mp4` (HEVC: add `-tag:v:0 hvc1`).
   If it fails, the codecs don't fit mp4: use `av.py play`. The copy plays
   everywhere only if `av.py info` said so for every track.
@@ -171,9 +173,10 @@ The same decisions by hand, for a copy of the skill without the script.
    If that is below width × height × fps × 0.04 ÷ 1000, add
    `-vf scale=-2:720` (then 540, 480, 360; an upright video: `scale=720:-2`) and compute again. With no scaling
    keep `-vf "scale=trunc(iw/2)*2:trunc(ih/2)*2"`: odd sides are refused. Two passes:
-   `ffmpeg -y -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
+   `ffmpeg -y -i IN -map 0:v:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 1 -an -f mp4 /dev/null`
    (`NUL` instead of `/dev/null` on Windows), then
-   `ffmpeg -i IN -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k OUT.mp4`.
+   `ffmpeg -i IN -map 0:v:0 -map 0:a:0 -c:v libx264 -pix_fmt yuv420p -preset slow -b:v VIDEOk -pass 2 -c:a aac -b:a 128k -ac 2 OUT.mp4`
+   (`0:a:0` is the first sound track: with several, step 1 names their languages; with none, leave its `-map` out).
    Too big still: lower VIDEO by the overshoot and run both passes again.
    Delete the `ffmpeg2pass*` log files afterwards.
 4. Check: the durations of IN and OUT (step 1) differ by at most half a
@@ -188,7 +191,7 @@ The same decisions by hand, for a copy of the skill without the script.
 - Longest side 2048 pixels: `magick IN -resize 2048x2048\> OUT` (`\>` only
   shrinks, never enlarges).
 - Many files: `magick mogrify -path OUTDIR -format jpg -background white -alpha remove -quality 90 *.[hH][eE][iI][cC]`
-  (a phone writes `.HEIC`, and `*.heic` misses it on Linux and in macOS's zsh).
+  (a phone writes `.HEIC`, and `*.heic` misses it on Linux and in macOS's zsh; on Windows `*.heic` finds both).
   Count the files before and after.
 - SVG to PNG: `resvg -w 1024 IN.svg OUT.png`. Icon: `magick IN.png -define icon:auto-resize=256,64,48,32,16 OUT.ico`.
 - Remove location before sending to someone, on the copy:

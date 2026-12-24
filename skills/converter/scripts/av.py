@@ -136,7 +136,9 @@ def aac_rate(s):
 def three_letter(lang):
     """mp4 keeps only ISO 639-2 codes: a two-letter 'ru' is dropped silently."""
     two = {"en": "eng", "ru": "rus", "uk": "ukr", "de": "deu", "fr": "fra", "es": "spa", "it": "ita",
-           "pt": "por", "pl": "pol", "ja": "jpn", "zh": "zho", "ko": "kor", "tr": "tur", "ar": "ara"}
+           "pt": "por", "pl": "pol", "ja": "jpn", "zh": "zho", "ko": "kor", "tr": "tur", "ar": "ara",
+           "cs": "ces", "nl": "nld", "el": "ell", "ro": "ron", "sk": "slk", "sv": "swe", "no": "nor", "da": "dan",
+           "fi": "fin", "hu": "hun", "he": "heb", "hi": "hin", "bg": "bul", "sr": "srp", "hr": "hrv", "kk": "kaz"}
     return two.get(lang, lang)
 
 
@@ -456,6 +458,7 @@ def main(argv):
 
 if __name__ == "__main__":
     for name in ("SIGTERM", "SIGHUP"):  # stopped by a time limit or a closed session: the work folder still goes
-        if hasattr(signal, name):       # Windows has no SIGHUP
+        # Windows has no SIGHUP; under nohup it is ignored, and the run is to outlive its terminal
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN:
             signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     main(sys.argv[1:])
