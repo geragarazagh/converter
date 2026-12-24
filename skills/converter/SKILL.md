@@ -103,7 +103,8 @@ installed.
   `convert`, `mogrify` and `identify` are commands of their own there
 - Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`,
   for PDF and scans `winget install QPDF.QPDF oschwartz10612.Poppler UB-Mannheim.TesseractOCR OliverBetz.ExifTool DjVuLibre.DjView`
-  and `python -m pip install img2pdf ocrmypdf` (ocrmypdf and making a PDF smaller also need Ghostscript, from ghostscript.com)
+  and `python -m pip install img2pdf ocrmypdf` (ocrmypdf and making a PDF smaller also need Ghostscript, from ghostscript.com;
+  Tesseract brings English, its installer offers the other languages)
 
 In a chat app with code execution, work on the uploaded file inside the
 sandbox and hand the result back as a download. Sandboxes often lack ffmpeg or
@@ -146,7 +147,8 @@ PDFs. If the job cannot be done there, say so plainly.
   (on macOS with the `ffmpeg` of `ffmpeg-full`, «Known mistakes»).
 - Subtitle files: srt to vtt or back `ffmpeg -i IN.srt OUT.vtt`; out of a video
   `ffmpeg -i IN.mkv -map 0:s:0 OUT.srt` (text subtitles only); 2.5 seconds later
-  `ffmpeg -itsoffset 2.5 -i IN.srt OUT.srt`, earlier with `-2.5`.
+  `ffmpeg -itsoffset 2.5 -i IN.srt OUT.srt`, earlier with `-2.5`, but by no more
+  than the first line's own time: past it every line moves by that much only.
 - Even loudness for speech: `ffmpeg -i IN -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 OUT`.
 
 ## Video without av.py
@@ -205,8 +207,8 @@ The same decisions by hand, for a copy of the skill without the script.
 - To pictures: `pdftoppm -r 150 -jpeg IN.pdf page`. To text: `pdftotext -layout IN.pdf OUT.txt`.
 - Pictures to PDF: `img2pdf --pagesize A4 --fit into page1.jpg page2.jpg -o OUT.pdf`,
   the pages named in their order: `*.jpg` puts page10 before page2. Many of them:
-  `ls *.[jJ][pP][gG] | sort -V | tr '\n' '\0' | img2pdf --pagesize A4 --fit into --from-file - -o OUT.pdf`,
-  after a look at the order (`ls *.[jJ][pP][gG] | sort -V`).
+  `ls *.[jJ][pP]*[gG] | sort -V | tr '\n' '\0' | img2pdf --pagesize A4 --fit into --from-file - -o OUT.pdf`,
+  after a look at the order and the count (`ls *.[jJ][pP]*[gG] | sort -V`; `.png` pages are not in it).
 - Searchable scan: `ocrmypdf -l eng+rus IN.pdf OUT.pdf` (add `--skip-text` when some pages have text already). Choose the languages
   by looking at a page first (render one with `pdftoppm`); installed ones:
   `tesseract --list-langs`.
