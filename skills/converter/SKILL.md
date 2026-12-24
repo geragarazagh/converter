@@ -101,7 +101,9 @@ installed.
   Where a package is not found (resvg on Ubuntu 24.04), leave it out of the line; for SVG take `librsvg2-bin`:
   `rsvg-convert -w 1024 IN.svg -o OUT.png`. Debian 12 and Ubuntu 24.04 bring ImageMagick 6, which has no `magick`:
   `convert`, `mogrify` and `identify` are commands of their own there
-- Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`
+- Windows: `winget install Gyan.FFmpeg ImageMagick.ImageMagick JohnMacFarlane.Pandoc 7zip.7zip TheDocumentFoundation.LibreOffice calibre.calibre MikeFarah.yq`,
+  for PDF and scans `winget install QPDF.QPDF oschwartz10612.Poppler UB-Mannheim.TesseractOCR OliverBetz.ExifTool DjVuLibre.DjView`
+  and `python -m pip install img2pdf ocrmypdf` (ocrmypdf and making a PDF smaller also need Ghostscript, from ghostscript.com)
 
 In a chat app with code execution, work on the uploaded file inside the
 sandbox and hand the result back as a download. Sandboxes often lack ffmpeg or
@@ -142,6 +144,9 @@ PDFs. If the job cannot be done there, say so plainly.
   `ffmpeg -display_rotation 90 -i IN -map 0 -c copy OUT`.
 - Burn subtitles into the picture: `ffmpeg -i IN -vf "subtitles=SUBS.srt" -c:a copy OUT.mp4`
   (on macOS with the `ffmpeg` of `ffmpeg-full`, «Known mistakes»).
+- Subtitle files: srt to vtt or back `ffmpeg -i IN.srt OUT.vtt`; out of a video
+  `ffmpeg -i IN.mkv -map 0:s:0 OUT.srt` (text subtitles only); 2.5 seconds later
+  `ffmpeg -itsoffset 2.5 -i IN.srt OUT.srt`, earlier with `-2.5`.
 - Even loudness for speech: `ffmpeg -i IN -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 OUT`.
 
 ## Video without av.py
@@ -179,7 +184,9 @@ The same decisions by hand, for a copy of the skill without the script.
   `magick IN -quality 60 OUT.avif`.
 - Longest side 2048 pixels: `magick IN -resize 2048x2048\> OUT` (`\>` only
   shrinks, never enlarges).
-- Many files: `magick mogrify -path OUTDIR -format jpg -background white -alpha remove -quality 90 *.heic`.
+- Many files: `magick mogrify -path OUTDIR -format jpg -background white -alpha remove -quality 90 *.[hH][eE][iI][cC]`
+  (a phone writes `.HEIC`, and `*.heic` misses it on Linux and in macOS's zsh).
+  Count the files before and after.
 - SVG to PNG: `resvg -w 1024 IN.svg OUT.png`. Icon: `magick IN.png -define icon:auto-resize=256,64,48,32,16 OUT.ico`.
 - Remove location before sending to someone, on the copy:
   `exiftool -gps:all= -xmp:geotag= -overwrite_original COPY.jpg`.
@@ -196,7 +203,10 @@ The same decisions by hand, for a copy of the skill without the script.
 - Merge: `qpdf --empty --pages a.pdf b.pdf -- OUT.pdf`. Pages 3 to 7:
   `qpdf IN.pdf --pages . 3-7 -- OUT.pdf`. Rotate page 1: `qpdf IN.pdf OUT.pdf --rotate=+90:1`.
 - To pictures: `pdftoppm -r 150 -jpeg IN.pdf page`. To text: `pdftotext -layout IN.pdf OUT.txt`.
-- Pictures to PDF: `img2pdf --pagesize A4 --fit into *.jpg -o OUT.pdf`.
+- Pictures to PDF: `img2pdf --pagesize A4 --fit into page1.jpg page2.jpg -o OUT.pdf`,
+  the pages named in their order: `*.jpg` puts page10 before page2. Many of them:
+  `ls *.[jJ][pP][gG] | sort -V | tr '\n' '\0' | img2pdf --pagesize A4 --fit into --from-file - -o OUT.pdf`,
+  after a look at the order (`ls *.[jJ][pP][gG] | sort -V`).
 - Searchable scan: `ocrmypdf -l eng+rus IN.pdf OUT.pdf` (add `--skip-text` when some pages have text already). Choose the languages
   by looking at a page first (render one with `pdftoppm`); installed ones:
   `tesseract --list-langs`.

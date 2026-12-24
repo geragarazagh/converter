@@ -266,6 +266,11 @@ def cmd_play(src, out, keep_hevc, crf):
         else:
             notes.append(f"subtitle #{s['index']} is a picture format and was dropped "
                          "(burn it in with -filter_complex overlay if needed)")
+    if any(s.get("codec_name") in ("ass", "ssa") for s in streams(info, "subtitle")):
+        notes.append("styled subtitles became plain text (mp4 holds no styles)")
+    lost = [s for s in info.get("streams", []) if is_cover(s) or s.get("codec_type") == "attachment"]
+    if lost:
+        notes.append(f"{len(lost)} cover picture(s) or attached file(s) dropped")
     if not maps:
         fail("no audio or video in " + src)
     cmd += maps + codecs + ["-map_metadata", "0", "-map_chapters", "0", "-movflags", "+faststart"]
