@@ -9,7 +9,9 @@ usage:
   av.py play IN OUT.mp4 [--keep-hevc] [--crf N]
                                      mp4 for phones, computers, TVs and browsers:
                                      copies what already fits, re-encodes the rest
-  av.py size TARGET IN OUT.mp4       fit a size, e.g. 25M, 8.5MB, 2G (decimal, as mail counts)
+  av.py size TARGET IN OUT.mp4 [--lang CODE]
+                                     fit a size, e.g. 25M, 8.5MB, 2G (decimal, as mail counts);
+                                     one audio track goes in: that language, else the default one
   av.py check SRC OUT                duration and track counts of OUT against SRC
 
 exit codes: 0 done, 1 failed, 2 wrong arguments, 3 nothing to do, 4 ffmpeg missing
@@ -138,6 +140,20 @@ def three_letter(lang):
     return two.get(lang, lang)
 
 
+OLDER = {"ger": "deu", "fre": "fra", "chi": "zho", "cze": "ces", "dut": "nld", "gre": "ell", "rum": "ron", "slo": "slk"}
+
+
+def language(s):
+    """The mark of a stream on one line: whoever made the file wrote it."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", s.get("tags", {}).get("language", ""))
+
+
+def is_language(s, lang):
+    """Marked with LANG in any of its codes: de, deu, ger."""
+    one = lambda x: OLDER.get(three_letter(x.lower()), three_letter(x.lower()))
+    return one(language(s)) == one(lang)
+
+
 def cmd_info(paths):
     for path in paths:
         info = probe(path)
@@ -146,7 +162,7 @@ def cmd_info(paths):
               f"{int(fm.get('size', 0)) / 1e6:.1f} MB, {len(info.get('chapters', []))} chapters")
         for s in info["streams"]:
             kind, codec = s.get("codec_type"), s.get("codec_name", "?")
-            lang = s.get("tags", {}).get("language", "")
+            lang = language(s)
             if kind == "video" and is_cover(s):
                 print(f"  #{s['index']} cover picture ({codec})")
             elif kind == "video":
@@ -294,7 +310,7 @@ def parse_size(text):
         fail("size must look like 25M, 8.5MB or 2G: " + text, 2)
 
 
-def cmd_size(target_text, src, out):
+def cmd_size(target_text, src, out, want=None):
     need("ffmpeg")
     target = parse_size(target_text)
     info = probe(src)
@@ -309,6 +325,15 @@ def cmd_size(target_text, src, out):
     if not dur:
         fail("cannot read the duration of " + src)
     vids, auds = streams(info, "video"), streams(info, "audio")
+    auds.sort(key=lambda s: (bool(want) and not is_language(s, want), not s.get("disposition", {}).get("default")))
+    # said before the encoding, which can take an hour
+    if want and auds and not is_language(auds[0], want):
+        fail(f"no audio track in «{want}», there are: " + ", ".join(language(s) or "(no mark)" for s in auds), 2)
+    if len(auds) > 1:
+        print(f"One of {len(auds)} audio tracks goes in: #{auds[0]['index']} {language(auds[0]) or '(no language)'} "
+              "(another: --lang CODE)", flush=True)
+    if streams(info, "subtitle"):
+        print("The subtitles are left out", flush=True)
     v = vids[0]
     w, h = shown_size(v)
     short = min(w, h)
@@ -357,7 +382,7 @@ def cmd_size(target_text, src, out):
                 if v.get("color_transfer") in HDR_TRANSFERS:
                     print("  HDR source: colours may look flat in H.264")
                 if len(auds) > 1:
-                    print(f"  kept the first of {len(auds)} audio tracks")
+                    print(f"  kept one of {len(auds)} audio tracks: {language(auds[0]) or 'no language'}")
                 lost = len(streams(info, "subtitle"))
                 if lost or len(vids) > 1:
                     print(f"  dropped: {lost} subtitle track(s), {len(vids) - 1} extra video track(s)")
@@ -411,6 +436,13 @@ def main(argv):
         if len(files) != 2:
             fail("play needs two names, IN and OUT.mp4; run av.py --help", 2)
         cmd_play(files[0], files[1], keep, crf)
+    elif cmd == "size" and "--lang" in rest[:-1]:
+        at = rest.index("--lang")
+        want = rest[at + 1]
+        del rest[at:at + 2]
+        if len(rest) != 3:
+            fail("size needs TARGET, IN and OUT.mp4; run av.py --help", 2)
+        cmd_size(*rest, want)
     elif cmd == "size" and len(rest) == 3:
         cmd_size(*rest)
     elif cmd == "check" and len(rest) == 2:
@@ -423,5 +455,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # stopped by a time limit: the work folder still goes
+    for name in ("SIGTERM", "SIGHUP"):  # stopped by a time limit or a closed session: the work folder still goes
+        if hasattr(signal, name):       # Windows has no SIGHUP
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     main(sys.argv[1:])

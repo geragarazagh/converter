@@ -122,7 +122,7 @@ PDFs. If the job cannot be done there, say so plainly.
   `--crf 20` for better quality, `--crf 26` for a smaller file.
 - Fit a size: `av.py size 25M IN OUT.mp4` (two passes; lowers
   the resolution when the size leaves too few bits for it). It keeps the first
-  video and the first audio track (as stereo) and the chapters, no subtitles. Exit code 3: the
+  video, one audio track (as stereo; the default one, or `--lang ru`) and the chapters, no subtitles. Exit code 3: the
   file is under that size already, nothing was made.
 - A long film takes minutes to hours: run the command in the background, or
   with a time limit long enough, and wait until it ends; it prints nothing
