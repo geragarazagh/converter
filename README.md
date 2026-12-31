@@ -2,7 +2,7 @@
 
 # Converter
 
-Converts files between formats: video, audio, images, PDF, documents, e-books, archives.
+Video, audio, images, PDF, documents, e-books and archives, from one format to another.
 
 ## Install
 
