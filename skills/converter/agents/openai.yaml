@@ -2,4 +2,4 @@
 interface:
   display_name: "Converter"
   short_description: "Converts files between formats: video, audio, images, PDF, documents, e-books, archives."
-  icon_small: "./assets/icon-small.svg"
+  icon_small: "./assets/icon-small.png"
